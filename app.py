@@ -147,14 +147,38 @@ def load_demo():
     for _, r in df.iterrows():
         a = analyze_text(r["text"], rnd.choice(["WhatsApp message", "SMS", "Email", "Job offer"]))
         a["created_at"] = (datetime.now() - timedelta(days=rnd.randint(0, 13), hours=rnd.randint(0, 20))).isoformat(timespec="seconds")
-        storage.save_scan(a, r["text"], source="demo")
+        storage.save_scan(a, r["text"], source="demo", is_demo=True)
         n += 1
     for u in SAMPLE_URLS.values():
         a = analyze_url(u)
         a["created_at"] = (datetime.now() - timedelta(days=rnd.randint(0, 13))).isoformat(timespec="seconds")
-        storage.save_scan(a, u, source="demo")
+        storage.save_scan(a, u, source="demo", is_demo=True)
         n += 1
     return n
+
+
+def _clear_cached_scan_state():
+    for k in ("f_rng", "f_type", "f_lvl", "f_cat"):
+        st.session_state.pop(k, None)
+    for key, idx in (("msg_res", 1), ("url_res", 1), ("img_res", 1)):
+        val = st.session_state.get(key)
+        if val and storage.get_scan(val[idx]) is None:
+            st.session_state.pop(key, None)
+    st.cache_data.clear()
+
+
+def _handle_remove_demo():
+    try:
+        removed = storage.clear_demo()
+    except Exception as ex:
+        st.error(f"Failed to remove demo scans: {ex}")
+        return
+    _clear_cached_scan_state()
+    if removed > 0:
+        st.session_state["demo_notice"] = ("success", f"Successfully removed {removed} demo scan{'s' if removed != 1 else ''}.")
+    else:
+        st.session_state["demo_notice"] = ("info", "No demo scans found. All genuine scan records have been preserved.")
+    st.rerun()
 
 
 def charts(stats, key):
@@ -165,6 +189,8 @@ def charts(stats, key):
             d = pd.DataFrame({"Category": list(cats), "Scans": list(cats.values())}).sort_values("Scans")
             f = px.bar(d, x="Scans", y="Category", orientation="h", title="Fraud category distribution", color_discrete_sequence=[ROYAL])
             st.plotly_chart(fig_style(f, 340), key=f"cat_{key}", config={"displayModeBar": False})
+        else:
+            st.markdown("<div class='ss-note'><b>Fraud category distribution</b><br>No scan history yet.</div>", unsafe_allow_html=True)
     with c2:
         lv = stats["levels"]
         if lv:
@@ -172,6 +198,8 @@ def charts(stats, key):
             f = px.bar(d, x="Level", y="Scans", color="Level", color_discrete_map=LEVEL_COLORS, title="Risk-level distribution")
             f.update_layout(showlegend=False)
             st.plotly_chart(fig_style(f, 340), key=f"lvl_{key}", config={"displayModeBar": False})
+        else:
+            st.markdown("<div class='ss-note'><b>Risk-level distribution</b><br>No scan history yet.</div>", unsafe_allow_html=True)
 
 
 def hist_df(rows):
@@ -179,9 +207,13 @@ def hist_df(rows):
     if df.empty:
         return df
     df["created_at"] = df["created_at"].str.replace("T", " ")
+    if "is_demo" in df.columns:
+        df["is_demo"] = df["is_demo"].astype(bool)
+    else:
+        df["is_demo"] = False
     df = df.rename(columns={"id": "ID", "created_at": "Time", "input_type": "Type", "category": "Category", "score": "Score",
-                            "level": "Level", "input_excerpt": "Excerpt (redacted)", "source": "Source"})
-    return df[["ID", "Time", "Type", "Category", "Score", "Level", "Source", "Excerpt (redacted)"]]
+                            "level": "Level", "input_excerpt": "Excerpt (redacted)", "source": "Source", "is_demo": "Is demo"})
+    return df[["ID", "Time", "Type", "Category", "Score", "Level", "Source", "Is demo", "Excerpt (redacted)"]]
 
 
 # ---------- pages ----------
@@ -191,9 +223,14 @@ def page_overview():
                 "shows exactly what it found and why, and tells you what to do next. It gives an indicative risk index - never a guarantee "
                 "that something is fraudulent or safe.</p></div>", unsafe_allow_html=True)
     st.write("")
+    notice = st.session_state.pop("demo_notice", None)
+    if notice:
+        kind, msg = notice
+        getattr(st, kind, st.info)(msg)
     s = storage.dashboard_stats()
+    total_hint = f"{s['user_count']} user · {s['demo_count']} demo" if s["total"] > 0 else "all scanners"
     k = st.columns(4, gap="medium")
-    with k[0]: kpi("Total scans", s["total"], "all scanners")
+    with k[0]: kpi("Total scans", s["total"], total_hint)
     with k[1]: kpi("High-risk detections", s["high"], "score 50-74")
     with k[2]: kpi("Critical-risk detections", s["critical"], "score 75-100")
     with k[3]: kpi("Most frequent category", s["top_category"] or "No data yet", "among flagged scans", small=True)
@@ -204,18 +241,30 @@ def page_overview():
     if q[2].button("Upload a screenshot", icon=":material/image:", width="stretch"): st.switch_page(P_IMG)
     if q[3].button("I lost money", icon=":material/support_agent:", width="stretch"): st.switch_page(P_INC)
     if s["total"] == 0:
+        st.write("")
+        charts(s, "ov")
         st.markdown("<div class='ss-note' style='margin-top:18px'><b>No scans yet.</b> Run your first scan above, or load the synthetic "
                     "demo scans (63 sample messages + 6 URLs run through the real engine) to preview the dashboards.</div>", unsafe_allow_html=True)
         if st.button("Load demo scans", icon=":material/science:"):
-            st.success(f"Analysed and stored {load_demo()} demo scans (marked source = demo).")
+            n = load_demo()
+            _clear_cached_scan_state()
+            st.session_state["demo_notice"] = ("success", f"Analysed and stored {n} demo scans (marked is_demo = True).")
             st.rerun()
         return
     charts(s, "ov")
     st.markdown("### Recent activity")
     st.dataframe(hist_df(storage.get_history(limit=8)), hide_index=True)
-    if st.button("Remove demo scans", icon=":material/delete:"):
-        st.toast(f"Removed {storage.clear_demo()} demo scans")
-        st.rerun()
+    b1, b2 = st.columns([1, 3])
+    with b1:
+        if st.button("Remove demo scans", icon=":material/delete:"):
+            _handle_remove_demo()
+    if s["demo_count"] == 0:
+        with b2:
+            if st.button("Load demo scans", icon=":material/science:"):
+                n = load_demo()
+                _clear_cached_scan_state()
+                st.session_state["demo_notice"] = ("success", f"Analysed and stored {n} demo scans (marked is_demo = True).")
+                st.rerun()
 
 
 def page_message():
@@ -223,7 +272,7 @@ def page_message():
     df = samples_df()
     labels = [f"{r.category if r.is_fraud else 'Legitimate'}: {r.text[:60]}…" for r in df.itertuples()]
     c1, c2 = st.columns([4, 1], gap="small")
-    pick = c1.selectbox("Demo sample (synthetic)", range(len(df)), format_func=lambda i: labels[i], key="msg_pick")
+    pick = c1.selectbox("Sample message (synthetic)", range(len(df)), format_func=lambda i: labels[i], key="msg_pick")
     c2.write(""); c2.write("")
     c2.button("Load sample", width="stretch", on_click=lambda: st.session_state.update(msg_text=df.text.iloc[st.session_state.msg_pick]))
     kind = st.selectbox("Message type", ["WhatsApp message", "SMS", "Email", "Job offer", "Investment / betting offer", "Payment request", "Other"], key="msg_kind")
@@ -233,28 +282,29 @@ def page_message():
     if st.button("Analyse message", type="primary", icon=":material/security:"):
         try:
             a = analyze_text(text, kind)
-            sid = storage.save_scan(a, text)
+            sid = storage.save_scan(a, text, source="user", is_demo=False)
             st.session_state["msg_res"] = (a, sid, text)
         except ValueError as ex:
             st.error(str(ex))
     if "msg_res" in st.session_state:
         a, sid, t = st.session_state["msg_res"]
+        saved = storage.get_scan(sid)
         st.divider()
         st.caption(f"Saved to scan history as #{sid}")
-        render_assessment(a, f"msg{sid}", storage.get_scan(sid)["input_excerpt"])
+        render_assessment(a, f"msg{sid}", saved["input_excerpt"] if saved else "")
 
 
 def page_url():
     header("Website fraud scanner", "Checks the structure of a link. The page is never opened or fetched.")
     c1, c2 = st.columns([4, 1])
-    c1.selectbox("Demo URL", list(SAMPLE_URLS), key="url_pick")
+    c1.selectbox("Sample URL", list(SAMPLE_URLS), key="url_pick")
     c2.write(""); c2.write("")
     c2.button("Load sample", width="stretch", key="url_load", on_click=lambda: st.session_state.update(url_in=SAMPLE_URLS[st.session_state.url_pick]))
     url = st.text_input("URL to check", key="url_in", placeholder="https://example.com/login")
     if st.button("Analyse URL", type="primary", icon=":material/travel_explore:"):
         try:
             a = analyze_url(url)
-            sid = storage.save_scan(a, url)
+            sid = storage.save_scan(a, url, source="user", is_demo=False)
             rep = reputation.check(url) if reputation.configured() else {"status": "not_configured"}
             st.session_state["url_res"] = (a, sid, url, rep)
         except ValueError as ex:
@@ -308,15 +358,16 @@ def page_image():
             if st.button("Analyse extracted text", type="primary", icon=":material/security:"):
                 try:
                     a = analyze_text(st.session_state["ocr_text"], "Screenshot (OCR text)")
-                    sid = storage.save_scan(a, st.session_state["ocr_text"])
+                    sid = storage.save_scan(a, st.session_state["ocr_text"], source="user", is_demo=False)
                     st.session_state["img_res"] = (a, sid)
                 except ValueError:
                     st.error("No text to analyse. OCR found nothing - paste the visible text above.")
     if "img_res" in st.session_state and up is not None:
         a, sid = st.session_state["img_res"]
+        saved = storage.get_scan(sid)
         st.divider()
         st.caption(f"Saved to scan history as #{sid}")
-        render_assessment(a, f"img{sid}", storage.get_scan(sid)["input_excerpt"])
+        render_assessment(a, f"img{sid}", saved["input_excerpt"] if saved else "")
 
 
 def page_intel():
