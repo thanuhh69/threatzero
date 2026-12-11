@@ -13,6 +13,7 @@ from scamshield import storage, ocr_engine, reputation
 from scamshield.detector import analyze_text, analyze_url
 from scamshield.reporting import build_assessment_pdf, build_incident_pdf
 from scamshield.risk_engine import LEVEL_COLORS
+from scamshield.theme_and_ui import render_theme_and_ui
 from scamshield.welcome_popup import render_welcome_popup
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -62,6 +63,7 @@ textarea, input { border-radius:10px !important; }
 """
 st.markdown(CSS, unsafe_allow_html=True)
 st.logo(os.path.join(ROOT, "assets", "logo.svg"), size="large")
+render_theme_and_ui()
 render_welcome_popup()
 
 
@@ -81,7 +83,7 @@ def kpi(label, value, hint="", small=False):
 
 
 def fig_style(fig, h=300):
-    fig.update_layout(height=h, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="white", plot_bgcolor="white",
+    fig.update_layout(height=h, margin=dict(l=10, r=10, t=30, b=10), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                       font=dict(family="Manrope, sans-serif", color="#0F172A"), title_font=dict(size=14, color=NAVY),
                       legend_title_text="")
     fig.update_xaxes(gridcolor="#EEF2F8", zeroline=False)
@@ -93,10 +95,10 @@ def gauge(score, level):
     fig = go.Figure(go.Indicator(
         mode="gauge+number", value=score, number={"font": {"size": 46, "color": NAVY}, "suffix": "/100"},
         gauge={"axis": {"range": [0, 100], "tickvals": [0, 25, 50, 75, 100], "tickcolor": "#7A889F"},
-               "bar": {"color": LEVEL_COLORS[level], "thickness": 0.3}, "bgcolor": "white", "borderwidth": 0,
+               "bar": {"color": LEVEL_COLORS[level], "thickness": 0.3}, "bgcolor": "rgba(0,0,0,0)", "borderwidth": 0,
                "steps": [{"range": [0, 25], "color": "#E7F4EC"}, {"range": [25, 50], "color": "#FBF1DC"},
                          {"range": [50, 75], "color": "#FCE6DA"}, {"range": [75, 100], "color": "#F9DADA"}]}))
-    fig.update_layout(height=215, margin=dict(l=25, r=25, t=15, b=0), paper_bgcolor="white", font=dict(family="Manrope, sans-serif"))
+    fig.update_layout(height=215, margin=dict(l=25, r=25, t=15, b=0), paper_bgcolor="rgba(0,0,0,0)", font=dict(family="Manrope, sans-serif"))
     return fig
 
 
