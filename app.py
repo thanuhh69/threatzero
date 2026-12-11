@@ -13,6 +13,7 @@ from scamshield import storage, ocr_engine, reputation
 from scamshield.detector import analyze_text, analyze_url
 from scamshield.reporting import build_assessment_pdf, build_incident_pdf
 from scamshield.risk_engine import LEVEL_COLORS
+from scamshield.welcome_popup import render_welcome_popup
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 NAVY, ROYAL = "#0B1F4B", "#1D4ED8"
@@ -61,6 +62,7 @@ textarea, input { border-radius:10px !important; }
 """
 st.markdown(CSS, unsafe_allow_html=True)
 st.logo(os.path.join(ROOT, "assets", "logo.svg"), size="large")
+render_welcome_popup()
 
 
 # ---------- helpers ----------
